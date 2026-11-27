@@ -28,6 +28,7 @@ $RECYCLE.BIN/
 drbeef-release-key.keystore
 keystore.properties
 *.json
+!librehaptics-mod.json
 *.bin
 *.ser
 .idea
