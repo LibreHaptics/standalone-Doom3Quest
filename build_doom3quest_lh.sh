@@ -6,7 +6,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BUILD_TYPE="${1:-Release}" # Release or Debug
-VERSION_NAME="1.4.8.1"
+VERSION_NAME="1.4.8.2"
 
 export JAVA_HOME="${JAVA_HOME:-${HOME}/Android/Jdk17}"
 export ANDROID_HOME="${ANDROID_HOME:-${HOME}/Android/Sdk}"
@@ -93,7 +93,7 @@ if [[ ! -x "${APKSIGNER_BIN}" ]]; then
     APKSIGNER_BIN="$(find "${ANDROID_HOME}/build-tools" -name apksigner | sort -V | tail -n 1)"
 fi
 echo "Verifying APK signature with ${APKSIGNER_BIN}:"
-PATH="${JAVA_HOME}/bin:${PATH}" "${APKSIGNER_BIN}" verify --verbose "${FINAL_APK}"
+PATH="${JAVA_HOME}/bin:${PATH}" "${APKSIGNER_BIN}" verify --verbose --print-certs "${FINAL_APK}"
 
 TMP_SO_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_SO_DIR}"' EXIT

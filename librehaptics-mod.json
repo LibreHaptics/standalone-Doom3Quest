@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "id": "standalone-Doom3Quest",
   "name": "Doom3Quest (Doom 3 VR)",
-  "version": "1.4.8.1",
+  "version": "1.4.8.2",
   "author": "LibreHaptics / Team Beef",
   "description": "Modified idTech 4 VR engine (Doom3Quest) with native LibreHaptics ABI v1.1 support (full Doom 3 & RoE arsenal recoil, 3D directional damage, explosions, Mars oxygen, dynamic heartbeat, PDA, and .lhfx overrides).",
   "protocols": ["LH Native"],
@@ -25,7 +25,7 @@
         "steps": [
           {
             "kind": "apk",
-            "fileName": "Doom3Quest-1.4.8.1-arm64.apk",
+            "fileName": "Doom3Quest-1.4.8.2-arm64.apk",
             "assetPattern": "Doom3Quest-*-arm64.apk",
             "downloadUrl": "",
             "sha256": "",

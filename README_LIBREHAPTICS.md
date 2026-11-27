@@ -30,7 +30,7 @@ Because the hooks operate natively inside the unified **`libd3es_game.so`** game
 
 ### Option B — Manual Sideload (SideQuest / ADB)
 1. Uninstall stock Doom3Quest if installed from SideQuest (your assets and saves in `/sdcard/Doom3Quest/` remain untouched).
-2. Download `Doom3Quest-1.4.8.1-arm64.apk` from **GitHub Releases** (or build locally) and install via SideQuest or ADB:
+2. Download `Doom3Quest-1.4.8.2-arm64.apk` from **GitHub Releases** (or build locally) and install via SideQuest or ADB:
    ```bash
    ./install_to_quest.sh
    ```
@@ -67,7 +67,7 @@ Every outgoing parametric `LH_EventPacket` stamps a deterministic 32-bit **FNV-1
 | Category | Effect Tags (`metadata.id`, case-insensitive) |
 |---|---|
 | **Directional 3D Damage** | `DamageBullet`, `DamageArmor`, `DamageMelee`, `DamagePlasma`, `DamageFire`, `DamageShock`, `DamageExplosion`, `DamageFall`, `DamageSuffocate`, `DamageBurn`, `DamageCrush`, `PlayerDeath` |
-| **Weapons (Doom 3 + RoE)** | `Fists`, `FlashlightToggle`, `FlashlightMelee`, `Pistol`, `Shotgun`, `Shotgun2x`, `MachineGun`, `ChaingunSpin`, `Chaingun`, `HandGrenadePin`, `HandGrenadeThrow`, `PlasmaGun`, `RocketLauncher`, `BFGCharge`, `BFGFire`, `ChainsawIdle`, `ChainsawFire`, `SoulCubeReady`, `SoulCubeFire`, `GrabberHold`, `GrabberLaunch`, `ArtifactActivate`, `WeaponReload`, `WeaponReloadFinish`, `WeaponSwitch`, `StabiliseLock` |
+| **Weapons (Doom 3 + RoE)** | `FistsHit`, `FistsSwing`, `Flashlight` *(canonical `0xE7060113`)*, `FlashlightMelee`, `FlashlightSwing`, `Pistol`, `Shotgun`, `Shotgun2x` *(`0x850757E7`)*, `MachineGun`, `ChaingunSpin`, `Chaingun`, `HandGrenadePin`, `HandGrenadeThrow`, `PlasmaGun`, `RocketLauncher`, `BFGCharge`, `BFGFire`, `ChainsawIdle`, `ChainsawFire`, `ChainsawHit`, `SoulCubeReady`, `SoulCubeFire`, `SoulCubeReturn`, `GrabberHold`, `GrabberCatch`, `GrabberLaunch`, `ArtifactActivate`, `WeaponReload`, `WeaponReloadFinish`, `WeaponSwitch`, `StabiliseLock` |
 | **Environment & Physics** | `Explosion3D`, `ScreenShake`, `Landing`, `Teleport`, `Footstep` |
 | **Vitals & UAC Interface** | `HeartbeatLub`, `HeartbeatDub`, `LowOxygen`, `HealStation`, `PickupHealth`, `PickupArmor`, `PickupAmmo`, `PickupWeapon`, `PdaOpen`, `PdaClose`, `PdaTouch`, `PdaAlarm` |
 
@@ -90,5 +90,5 @@ Release signing:
 - If omitted, release builds fall back to the local debug signing config so the APK remains installable and passes `apksigner verify`.
 
 Output APK:
-- `Doom3Quest-1.4.8.1-arm64.apk` (staged at repo root for Release builds)
+- `Doom3Quest-1.4.8.2-arm64.apk` (staged at repo root for Release builds)
 - `app/build/outputs/apk/release/app-release.apk`

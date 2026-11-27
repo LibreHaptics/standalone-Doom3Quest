@@ -91,12 +91,14 @@ typedef struct {
     uint64_t last_chainsaw_idle_ms;
     uint64_t last_chaingun_spin_ms;
     uint64_t last_bfg_charge_ms;
+    uint64_t last_bfg_fire_ms;
     uint64_t last_grabber_hold_ms;
     uint64_t last_artifact_ms;
     uint64_t last_reload_ms;
     uint64_t last_switch_ms;
     uint64_t last_flashlight_ms;
     uint64_t last_heal_ms;
+    uint64_t last_armor_pickup_ms;
     uint64_t last_pickup_ammo_ms;
     uint64_t last_pda_touch_ms;
     uint64_t last_pda_alarm_ms;
@@ -414,13 +416,15 @@ LH_D3Q_DamageKind LH_D3Q_ClassifyDamageDef(
         return LH_D3Q_DMG_EXPLOSION;
     }
 
-    /* 5. Electrical shock / lightning / Arch-Vile beam / arcs */
-    if (lh_str_contains_ci(n, "shock") ||
-        lh_str_contains_ci(n, "lightning") ||
-        lh_str_contains_ci(n, "electric") ||
-        lh_str_contains_ci(n, "tesla") ||
-        lh_str_contains_ci(n, "emp") ||
-        lh_str_contains_ci(n, "arc")) {
+    /* 5. Electrical shock / lightning / electrical arcs (explicitly exclude "archvile" so Arch-Vile reaches DMG_FIRE) */
+    if (!lh_str_contains_ci(n, "archvile") &&
+        (lh_str_contains_ci(n, "shock") ||
+         lh_str_contains_ci(n, "lightning") ||
+         lh_str_contains_ci(n, "electric") ||
+         lh_str_contains_ci(n, "tesla") ||
+         lh_str_contains_ci(n, "emp") ||
+         lh_str_contains_ci(n, "electric_arc") ||
+         lh_str_contains_ci(n, "arc_"))) {
         return LH_D3Q_DMG_SHOCK;
     }
 
@@ -1004,6 +1008,7 @@ bool LH_D3Q_ProcessWeaponFire(
 
         case LH_D3Q_WEAP_BFG: {
             /* BFG-9000 massive energy discharge scaled by charge power (0.25 .. 1.0) */
+            g_lh.last_bfg_fire_ms = lh_now_ms();
             float norm = lh_clampf(pscale, 0.35f, 1.25f);
             LH_EventPacket batch[3];
             size_t count = 0;
@@ -1067,7 +1072,7 @@ bool LH_D3Q_ProcessWeaponMelee(
         case LH_D3Q_WEAP_FISTS:
             if (did_hit) {
                 return lh_emit_weapon_recoil(
-                    "Fists", is_left_hand, false,
+                    "FistsHit", is_left_hand, false,
                     hit_flesh ? 0.92f : 0.80f,
                     0.92f,
                     hit_flesh ? 96.0f : 170.0f,
@@ -1079,7 +1084,7 @@ bool LH_D3Q_ProcessWeaponMelee(
             } else {
                 /* Empty air swing: subtle kinetic whoosh without EMS */
                 return lh_emit_weapon_recoil(
-                    "Fists", is_left_hand, false,
+                    "FistsSwing", is_left_hand, false,
                     0.26f, 0.32f, 70.0f, -18.0f, 42.0f,
                     (uint8_t)LH_WAVE_SINE, 0.0f, 0.0f, false
                 );
@@ -1099,7 +1104,7 @@ bool LH_D3Q_ProcessWeaponMelee(
                 );
             } else {
                 return lh_emit_weapon_recoil(
-                    "FlashlightMelee", is_left_hand, false,
+                    "FlashlightSwing", is_left_hand, false,
                     0.24f, 0.35f, 82.0f, -20.0f, 38.0f,
                     (uint8_t)LH_WAVE_SINE, 0.0f, 0.0f, false
                 );
@@ -1112,7 +1117,7 @@ bool LH_D3Q_ProcessWeaponMelee(
             g_lh.last_chainsaw_fire_ms = now;
             if (did_hit) {
                 return lh_emit_weapon_recoil(
-                    "ChainsawFire", is_left_hand, false,
+                    "ChainsawHit", is_left_hand, false,
                     0.96f, 0.94f, 118.0f, 20.0f, 82.0f,
                     (uint8_t)LH_WAVE_SQUARE, 0.68f, 0.0f, true
                 );
@@ -1142,6 +1147,10 @@ bool LH_D3Q_ProcessWeaponCharge(
     uint8_t dom_zone = right_hand ? (uint8_t)LH_ZONE_ARM_RIGHT : (uint8_t)LH_ZONE_ARM_LEFT;
 
     if (weapon == LH_D3Q_WEAP_BFG) {
+        /* Suppress trailing BFGCharge pulses during the 0.5 s SHADERPARM_RED fade-out after BFGFire */
+        if (g_lh.last_bfg_fire_ms != 0 && now - g_lh.last_bfg_fire_ms < 600ULL) {
+            return false;
+        }
         if (now - g_lh.last_bfg_charge_ms < 75ULL) {
             return false;
         }
@@ -1261,7 +1270,7 @@ bool LH_D3Q_ProcessWeaponAction(
         case LH_D3Q_WACT_FLASHLIGHT_TOGGLE: {
             if (now - g_lh.last_flashlight_ms < 100ULL) return false;
             g_lh.last_flashlight_ms = now;
-            /* Subtle tactile click on off-hand shoulder/upper torso (matching Lambda1VR Flashlight feel) */
+            /* Subtle tactile click on off-hand shoulder/upper torso (canonical "Flashlight" hash 0xE7060113) */
             bool off_right = is_left_hand;
             LH_EventPacket pkt = lh_make_packet(
                 (uint8_t)LH_BUS_UI_FEEDBACK, (uint8_t)LH_ZONE_TORSO,
@@ -1269,7 +1278,7 @@ bool LH_D3Q_ProcessWeaponAction(
                 off_right ? 0.72f : -0.72f, 0.78f, 0.96f, 0.20f,
                 0.19f, 0.82f, 175.0f, -40.0f, 28.0f, (uint8_t)LH_WAVE_IMPULSE
             );
-            return lh_emit_one("FlashlightToggle", &pkt);
+            return lh_emit_one("Flashlight", &pkt);
         }
 
         case LH_D3Q_WACT_GRENADE_PIN: {
@@ -1306,7 +1315,7 @@ bool LH_D3Q_ProcessWeaponAction(
                 0.0f, 0.30f, 0.95f, 0.72f,
                 0.52f, 0.28f, 72.0f, 32.0f, 185.0f, (uint8_t)LH_WAVE_SINE
             );
-            return lh_emit_batch("SoulCubeFire", batch, 2);
+            return lh_emit_batch("SoulCubeReturn", batch, 2);
         }
 
         case LH_D3Q_WACT_CHAINSAW_IDLE: {
@@ -1359,7 +1368,7 @@ bool LH_D3Q_ProcessGrabber(
         case LH_D3Q_GRAB_CATCH_PROJECTILE:
             /* Parrying an enemy fireball/projectile mid-air -> sharp EMS catch kick */
             return lh_emit_weapon_recoil(
-                "GrabberLaunch", is_left_hand, is_stabilised,
+                "GrabberCatch", is_left_hand, is_stabilised,
                 0.86f, 0.94f, 210.0f, -75.0f, 75.0f,
                 (uint8_t)LH_WAVE_SQUARE, 0.52f, 0.45f, true
             );
@@ -1617,8 +1626,8 @@ bool LH_D3Q_ProcessPickup(LH_D3Q_PickupKind kind, int amount, bool is_left_hand)
 
         case LH_D3Q_PICKUP_ARMOR: {
             if (amount <= 0) return false;
-            if (now - g_lh.last_heal_ms < 140ULL) return false;
-            g_lh.last_heal_ms = now;
+            if (now - g_lh.last_armor_pickup_ms < 140ULL) return false;
+            g_lh.last_armor_pickup_ms = now;
             float e = lh_clampf(0.32f + (float)amount * 0.015f, 0.32f, 0.72f);
             LH_EventPacket pkt = lh_make_packet(
                 (uint8_t)LH_BUS_PLAYER_VITALS, (uint8_t)LH_ZONE_TORSO,

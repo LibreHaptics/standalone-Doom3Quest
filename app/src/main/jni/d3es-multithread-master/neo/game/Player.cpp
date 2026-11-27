@@ -13721,6 +13721,7 @@ void idPlayer::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &di
 	idVec3		localDamageVector;
 	float		attackerPushScale;
 	const bool	lhWasDead = AI_DEAD;
+	bool		lhDamageEmitted = false;
 	SetTimeState ts(timeGroup);
 
 	// damage is only processed on server
@@ -13860,6 +13861,18 @@ void idPlayer::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &di
 
 		health -= damage;
 
+		/* Emit directional impact BEFORE Killed() so a lethal hit always precedes PlayerDeath
+		 * and reads intact living chest/view coordinates instead of firing after death. */
+		if ( !lhWasDead && IsType( idPlayer::Type ) ) {
+			const bool lhIsHeadshot = ( location >= 0 && location < damageGroups.Size() &&
+					strstr( damageGroups[location].c_str(), "head" ) != NULL );
+			LH_D3Q_OnPlayerDamage(
+				this, inflictor, attacker, dir, damageDefName, &damageDef->dict,
+				damage, armorSave, inventory.armor, lhIsHeadshot
+			);
+			lhDamageEmitted = true;
+		}
+
 		if ( health <= 0 ) {
 
 			if ( health < -999 ) {
@@ -13917,7 +13930,8 @@ void idPlayer::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &di
             common->HapticEvent(damageDefName, 0, 0, hapticLevel, damageYaw.yaw, yHeight);
         }
 
-		if ( !lhWasDead ) {
+		/* Handle 100% armor-absorbed hits (damage == 0, armorSave > 0) that skipped the damage > 0 branch */
+		if ( !lhWasDead && !lhDamageEmitted && armorSave > 0 ) {
 			LH_D3Q_OnPlayerDamage(
 				this, inflictor, attacker, dir, damageDefName, &damageDef->dict,
 				damage, armorSave, inventory.armor, isHeadshot

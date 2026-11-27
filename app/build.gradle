@@ -39,8 +39,8 @@ android {
 
     defaultConfig {
         applicationId "com.drbeef.doom3quest"
-        versionCode 49
-        versionName "1.4.8.1"
+        versionCode 50
+        versionName "1.4.8.2"
         minSdk 26
         targetSdk 26
 

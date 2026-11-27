@@ -220,7 +220,10 @@ static void test_damage_classification_and_synthesis() {
     EXPECT_TRUE(LH_D3Q_ClassifyDamageDef("damage_pinky_bite", false, false, false, false) == LH_D3Q_DMG_MELEE, "pinky melee");
     EXPECT_TRUE(LH_D3Q_ClassifyDamageDef("damage_plasma_cacodemon", false, false, false, false) == LH_D3Q_DMG_PLASMA, "plasma");
     EXPECT_TRUE(LH_D3Q_ClassifyDamageDef("damage_imp_fireball", true, false, false, false) == LH_D3Q_DMG_FIRE, "imp fireball");
-    EXPECT_TRUE(LH_D3Q_ClassifyDamageDef("damage_lightning_arc", false, false, false, false) == LH_D3Q_DMG_SHOCK, "shock");
+    EXPECT_TRUE(LH_D3Q_ClassifyDamageDef("damage_archvile_fire", true, false, false, false) == LH_D3Q_DMG_FIRE, "archvile fire must not match shock");
+    EXPECT_TRUE(LH_D3Q_ClassifyDamageDef("damage_archvile", false, false, false, false) == LH_D3Q_DMG_FIRE, "archvile must classify as fire");
+    EXPECT_TRUE(LH_D3Q_ClassifyDamageDef("damage_lightning_arc", false, false, false, false) == LH_D3Q_DMG_SHOCK, "lightning arc shock");
+    EXPECT_TRUE(LH_D3Q_ClassifyDamageDef("damage_electric_arc", false, false, false, false) == LH_D3Q_DMG_SHOCK, "electric arc shock");
     EXPECT_TRUE(LH_D3Q_ClassifyDamageDef("damage_rocket_splash", false, false, true, false) == LH_D3Q_DMG_EXPLOSION, "explosion splash");
     EXPECT_TRUE(LH_D3Q_ClassifyDamageDef("damage_hardfall", false, false, false, true) == LH_D3Q_DMG_FALL, "fall");
     EXPECT_TRUE(LH_D3Q_ClassifyDamageDef("damage_noair", false, true, false, true) == LH_D3Q_DMG_SUFFOCATE, "mars noair");
@@ -301,11 +304,17 @@ static void test_damage_classification_and_synthesis() {
     EXPECT_TRUE(rx[0].payload.synth.effect_hash == rx[1].payload.synth.effect_hash &&
                 rx[1].payload.synth.effect_hash == rx[2].payload.synth.effect_hash, "Shock shared hash");
 
-    /* 8. PlayerDeath -> BYPASS_LIMITER | SUPPRESS_EMS central torso */
+    /* 8. Lethal impact ordering: directional Damage precedes PlayerDeath (mirrors Player.cpp idPlayer::Damage) */
+    EXPECT_TRUE(LH_D3Q_ProcessDamage(85, 0, 0, LH_D3Q_DMG_FIRE, false, src_front, nullptr, chest, 0.0f, true), "lethal fire impact");
+    n = recv_packets(rx, 8);
+    EXPECT_TRUE(n == 1 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("DamageFire"), "DamageFire emitted before death");
+    uint32_t lethal_dmg_seq = rx[0].sequence_id;
+
     EXPECT_TRUE(LH_D3Q_ProcessDeath(), "death");
     n = recv_packets(rx, 8);
     EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_BYPASS_LIMITER) != 0 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0, "Death flags");
     EXPECT_TRUE(rx[0].payload.synth.effect_hash == lh_fnv1a_hash("PlayerDeath"), "PlayerDeath hash");
+    EXPECT_TRUE(rx[0].sequence_id > lethal_dmg_seq, "PlayerDeath follows lethal Damage in sequence order");
 
     g_tests_passed++;
 }
@@ -350,7 +359,7 @@ static void test_arsenal_handedness_and_batches() {
         EXPECT_TRUE(rx[i].payload.synth.effect_hash == lh_fnv1a_hash("RocketLauncher"), "RocketLauncher shared hash");
     }
 
-    /* 4. BFG Charge scaling + BFG Fire discharge */
+    /* 4. BFG Charge scaling + BFG Fire discharge + 600ms post-fire cooldown suppressing SHADERPARM_RED fade-out */
     EXPECT_TRUE(LH_D3Q_ProcessWeaponCharge(LH_D3Q_WEAP_BFG, false, false, 0.85f), "BFGCharge");
     n = recv_packets(rx, 8);
     EXPECT_TRUE(n == 2 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0, "BFGCharge high-level arm+chest SUPPRESS_EMS");
@@ -360,55 +369,78 @@ static void test_arsenal_handedness_and_batches() {
     EXPECT_TRUE(LH_D3Q_ProcessWeaponFire(LH_D3Q_WEAP_BFG, false, true, 1.0f), "BFGFire");
     n = recv_packets(rx, 8);
     EXPECT_TRUE(n == 3 && (rx[0].flags & LH_FLAG_PREFER_EMS) != 0 && (rx[0].flags & LH_FLAG_BYPASS_LIMITER) != 0, "BFGFire PREFER_EMS + BYPASS");
+    EXPECT_TRUE(rx[0].payload.synth.effect_hash == lh_fnv1a_hash("BFGFire"), "BFGFire hash");
+
+    /* Within 600ms of BFGFire, BFGCharge must be suppressed even if charge throttle was cleared */
+    EXPECT_TRUE(!LH_D3Q_ProcessWeaponCharge(LH_D3Q_WEAP_BFG, false, false, 0.50f), "BFGCharge suppressed within 600ms post-BFGFire cooldown");
+    uint8_t bfg_probe[LH_PACKET_SIZE_BYTES];
+    EXPECT_TRUE(recv(g_rx_fd, bfg_probe, sizeof(bfg_probe), MSG_DONTWAIT) < 0, "No BFGCharge UDP datagram emitted during post-fire cooldown");
 
     /* 5. PlasmaGun -> square wave PREFER_EMS */
     EXPECT_TRUE(LH_D3Q_ProcessWeaponFire(LH_D3Q_WEAP_PLASMAGUN, false, false, 1.0f), "PlasmaGun");
     n = recv_packets(rx, 8);
     EXPECT_TRUE(n == 2 && rx[0].payload.synth.wave_shape == LH_WAVE_SQUARE && (rx[0].flags & LH_FLAG_PREFER_EMS) != 0, "PlasmaGun square PREFER_EMS");
 
-    /* 6. Fists hit vs miss + FlashlightMelee + ChainsawFire + ChainsawIdle */
-    EXPECT_TRUE(LH_D3Q_ProcessWeaponMelee(LH_D3Q_WEAP_FISTS, true, true, true), "Fists hit");
+    /* 6. Split melee/swing effect_hash tags: FistsHit/FistsSwing, FlashlightMelee/FlashlightSwing, ChainsawHit/ChainsawFire, ChainsawIdle */
+    EXPECT_TRUE(LH_D3Q_ProcessWeaponMelee(LH_D3Q_WEAP_FISTS, true, true, true), "FistsHit");
     n = recv_packets(rx, 8);
-    EXPECT_TRUE(n == 2 && rx[0].zone_hint == LH_ZONE_ARM_LEFT && (rx[0].flags & LH_FLAG_PREFER_EMS) != 0, "Fists hit PREFER_EMS");
+    EXPECT_TRUE(n == 2 && rx[0].zone_hint == LH_ZONE_ARM_LEFT && (rx[0].flags & LH_FLAG_PREFER_EMS) != 0, "FistsHit PREFER_EMS");
+    EXPECT_TRUE(rx[0].payload.synth.effect_hash == lh_fnv1a_hash("FistsHit"), "FistsHit hash");
     float fist_hit_e = rx[0].payload.synth.energy;
 
-    EXPECT_TRUE(LH_D3Q_ProcessWeaponMelee(LH_D3Q_WEAP_FISTS, true, false, false), "Fists swing");
+    EXPECT_TRUE(LH_D3Q_ProcessWeaponMelee(LH_D3Q_WEAP_FISTS, true, false, false), "FistsSwing");
     n = recv_packets(rx, 8);
-    EXPECT_TRUE(n == 1 && rx[0].payload.synth.energy < fist_hit_e && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0, "Fists swing lighter SUPPRESS_EMS");
+    EXPECT_TRUE(n == 1 && rx[0].payload.synth.energy < fist_hit_e && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0, "FistsSwing lighter SUPPRESS_EMS");
+    EXPECT_TRUE(rx[0].payload.synth.effect_hash == lh_fnv1a_hash("FistsSwing") &&
+                rx[0].payload.synth.effect_hash != lh_fnv1a_hash("FistsHit"), "FistsSwing distinct hash");
 
     EXPECT_TRUE(LH_D3Q_ProcessWeaponMelee(LH_D3Q_WEAP_FLASHLIGHT, false, true, false), "FlashlightMelee");
     n = recv_packets(rx, 8);
-    EXPECT_TRUE(n == 2 && (rx[0].flags & LH_FLAG_PREFER_EMS) != 0 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("FlashlightMelee"), "FlashlightMelee");
+    EXPECT_TRUE(n == 2 && (rx[0].flags & LH_FLAG_PREFER_EMS) != 0 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("FlashlightMelee"), "FlashlightMelee hash");
 
-    EXPECT_TRUE(LH_D3Q_ProcessWeaponMelee(LH_D3Q_WEAP_CHAINSAW, false, true, true), "ChainsawFire");
+    EXPECT_TRUE(LH_D3Q_ProcessWeaponMelee(LH_D3Q_WEAP_FLASHLIGHT, false, false, false), "FlashlightSwing");
     n = recv_packets(rx, 8);
-    EXPECT_TRUE(n == 2 && (rx[0].flags & LH_FLAG_PREFER_EMS) != 0 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("ChainsawFire"), "ChainsawFire");
+    EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("FlashlightSwing"), "FlashlightSwing distinct hash");
+
+    EXPECT_TRUE(LH_D3Q_ProcessWeaponMelee(LH_D3Q_WEAP_CHAINSAW, false, true, true), "ChainsawHit");
+    n = recv_packets(rx, 8);
+    EXPECT_TRUE(n == 2 && (rx[0].flags & LH_FLAG_PREFER_EMS) != 0 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("ChainsawHit"), "ChainsawHit hash");
+
+    LH_D3Q_ResetState(); /* clear 75ms chainsaw fire throttle for air-cut check */
+    drain_rx();
+    EXPECT_TRUE(LH_D3Q_ProcessWeaponMelee(LH_D3Q_WEAP_CHAINSAW, false, false, false), "ChainsawFire air cut");
+    n = recv_packets(rx, 8);
+    EXPECT_TRUE(n == 2 && (rx[0].flags & LH_FLAG_PREFER_EMS) != 0 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("ChainsawFire"), "ChainsawFire distinct air-cut hash");
 
     EXPECT_TRUE(LH_D3Q_ProcessWeaponAction(LH_D3Q_WACT_CHAINSAW_IDLE, false, false), "ChainsawIdle");
     n = recv_packets(rx, 8);
     EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("ChainsawIdle"), "ChainsawIdle SUPPRESS_EMS");
 
-    /* 7. RoE Grabber (Hold = SUPPRESS_EMS, Launch & Parry = PREFER_EMS) & Artifact (SUPPRESS_EMS) */
+    /* 7. RoE Grabber (GrabberHold = SUPPRESS_EMS, GrabberCatch & GrabberLaunch = PREFER_EMS) & Artifact (SUPPRESS_EMS) */
     EXPECT_TRUE(LH_D3Q_ProcessGrabber(LH_D3Q_GRAB_HOLD, false, false, 0.5f), "GrabberHold");
     n = recv_packets(rx, 8);
     EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("GrabberHold"), "GrabberHold");
 
-    EXPECT_TRUE(LH_D3Q_ProcessGrabber(LH_D3Q_GRAB_CATCH_PROJECTILE, false, false, 1.0f), "Grabber parry");
+    EXPECT_TRUE(LH_D3Q_ProcessGrabber(LH_D3Q_GRAB_CATCH_PROJECTILE, false, false, 1.0f), "GrabberCatch parry");
     n = recv_packets(rx, 8);
-    EXPECT_TRUE(n == 2 && (rx[0].flags & LH_FLAG_PREFER_EMS) != 0, "Grabber parry PREFER_EMS");
+    EXPECT_TRUE(n == 2 && (rx[0].flags & LH_FLAG_PREFER_EMS) != 0 &&
+                rx[0].payload.synth.effect_hash == lh_fnv1a_hash("GrabberCatch"), "GrabberCatch distinct hash & PREFER_EMS");
 
     EXPECT_TRUE(LH_D3Q_ProcessGrabber(LH_D3Q_GRAB_LAUNCH, false, true, 1.0f), "GrabberLaunch");
     n = recv_packets(rx, 8);
-    EXPECT_TRUE(n == 3 && (rx[0].flags & LH_FLAG_PREFER_EMS) != 0 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("GrabberLaunch"), "GrabberLaunch PREFER_EMS");
+    EXPECT_TRUE(n == 3 && (rx[0].flags & LH_FLAG_PREFER_EMS) != 0 &&
+                rx[0].payload.synth.effect_hash == lh_fnv1a_hash("GrabberLaunch") &&
+                rx[0].payload.synth.effect_hash != lh_fnv1a_hash("GrabberCatch"), "GrabberLaunch PREFER_EMS & distinct from Catch");
 
     EXPECT_TRUE(LH_D3Q_ProcessArtifact("helltime"), "ArtifactActivate");
     n = recv_packets(rx, 8);
     EXPECT_TRUE(n == 2 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("ArtifactActivate"), "Artifact SUPPRESS_EMS");
 
-    /* 8. UI weapon actions: Reload, ReloadFinish, Switch, FlashlightToggle, HandGrenadePin, SoulCubeReady */
-    EXPECT_TRUE(LH_D3Q_ProcessWeaponAction(LH_D3Q_WACT_FLASHLIGHT_TOGGLE, false, false), "FlashlightToggle");
+    /* 8. UI weapon actions: Canonical Flashlight (0xE7060113), Reload, Switch, SoulCubeReady, SoulCubeFire vs SoulCubeReturn */
+    EXPECT_TRUE(LH_D3Q_ProcessWeaponAction(LH_D3Q_WACT_FLASHLIGHT_TOGGLE, false, false), "Flashlight");
     n = recv_packets(rx, 8);
-    EXPECT_TRUE(n == 1 && rx[0].bus_id == LH_BUS_UI_FEEDBACK && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0, "FlashlightToggle UI SUPPRESS_EMS");
+    EXPECT_TRUE(n == 1 && rx[0].bus_id == LH_BUS_UI_FEEDBACK && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0, "Flashlight UI SUPPRESS_EMS");
+    EXPECT_TRUE(rx[0].payload.synth.effect_hash == 0xE7060113u, "Canonical Flashlight hash 0xE7060113");
 
     EXPECT_TRUE(LH_D3Q_ProcessWeaponAction(LH_D3Q_WACT_RELOAD, false, false), "WeaponReload");
     n = recv_packets(rx, 8);
@@ -420,7 +452,20 @@ static void test_arsenal_handedness_and_batches() {
 
     EXPECT_TRUE(LH_D3Q_ProcessWeaponAction(LH_D3Q_WACT_SOULCUBE_READY, false, false), "SoulCubeReady");
     n = recv_packets(rx, 8);
-    EXPECT_TRUE(n == 1 && rx[0].bus_id == LH_BUS_PLAYER_VITALS && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0, "SoulCubeReady SUPPRESS_EMS");
+    EXPECT_TRUE(n == 1 && rx[0].bus_id == LH_BUS_PLAYER_VITALS && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 &&
+                rx[0].payload.synth.effect_hash == lh_fnv1a_hash("SoulCubeReady"), "SoulCubeReady SUPPRESS_EMS");
+
+    EXPECT_TRUE(LH_D3Q_ProcessWeaponFire(LH_D3Q_WEAP_SOULCUBE, false, false, 1.0f), "SoulCubeFire");
+    n = recv_packets(rx, 8);
+    EXPECT_TRUE(n == 2 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("SoulCubeFire") &&
+                rx[1].payload.synth.effect_hash == lh_fnv1a_hash("SoulCubeFire"), "SoulCubeFire shared hash");
+
+    EXPECT_TRUE(LH_D3Q_ProcessWeaponAction(LH_D3Q_WACT_SOULCUBE_RETURN, false, false), "SoulCubeReturn");
+    n = recv_packets(rx, 8);
+    EXPECT_TRUE(n == 2 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 &&
+                rx[0].payload.synth.effect_hash == lh_fnv1a_hash("SoulCubeReturn") &&
+                rx[1].payload.synth.effect_hash == lh_fnv1a_hash("SoulCubeReturn") &&
+                rx[0].payload.synth.effect_hash != lh_fnv1a_hash("SoulCubeFire"), "SoulCubeReturn distinct hash & SUPPRESS_EMS");
 
     g_tests_passed++;
 }
@@ -488,17 +533,19 @@ static void test_environment_vitals_and_pda() {
     n = recv_packets(rx, 8);
     EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("HealStation"), "HealStation");
 
+    /* Simultaneous PickupHealth + PickupArmor must NOT suppress each other (separate debounce timers) */
     LH_D3Q_ResetState();
     drain_rx();
     EXPECT_TRUE(LH_D3Q_ProcessPickup(LH_D3Q_PICKUP_HEALTH, 25, false), "PickupHealth");
     n = recv_packets(rx, 8);
     EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("PickupHealth"), "PickupHealth");
 
-    LH_D3Q_ResetState();
-    drain_rx();
-    EXPECT_TRUE(LH_D3Q_ProcessPickup(LH_D3Q_PICKUP_ARMOR, 25, false), "PickupArmor");
+    EXPECT_TRUE(LH_D3Q_ProcessPickup(LH_D3Q_PICKUP_ARMOR, 25, false), "Simultaneous PickupArmor after PickupHealth");
     n = recv_packets(rx, 8);
-    EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("PickupArmor"), "PickupArmor");
+    EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("PickupArmor"), "PickupArmor independent of health timer");
+
+    /* Immediate duplicate PickupArmor is still debounced within 140ms */
+    EXPECT_TRUE(!LH_D3Q_ProcessPickup(LH_D3Q_PICKUP_ARMOR, 25, false), "Duplicate PickupArmor debounced");
 
     EXPECT_TRUE(LH_D3Q_ProcessPickup(LH_D3Q_PICKUP_AMMO, 12, false), "PickupAmmo");
     n = recv_packets(rx, 8);
