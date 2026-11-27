@@ -41,6 +41,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "Weapon.h"
 #include "Vr.h"
+#include "VrLibreHaptics.h"
 
 extern bool IsDoom3DemoVersion(); // DG: hack to support the Demo version of Doom3
 
@@ -2326,6 +2327,8 @@ void idWeapon::BeginAttack( void ) {
     {
         common->HapticEvent("bfg_init", position, 0, 100, 0, 0);
     }
+
+    LH_D3Q_OnWeaponBeginAttack( this );
 }
 
 /*
@@ -2870,6 +2873,8 @@ void idWeapon::PresentWeapon( bool showViewModel, int hand ) {
 
     // update the weapon script
     UpdateScript();
+
+    LH_D3Q_OnWeaponTick( this, WEAPON_ATTACK.IsLinked() && (bool)WEAPON_ATTACK, lastAttack );
 
     UpdateGUI();
 
@@ -3650,6 +3655,7 @@ void idWeapon::Event_WeaponReady( void ) {
     if (status == WP_RELOAD) {
         common->HapticEvent("weapon_reload_finish", vr_weaponHand.GetInteger() ? 1 : 2, 0, 100, 0,
                             0);
+        LH_D3Q_OnWeaponReload( this, true );
     }
 
     status = WP_READY;
@@ -3682,6 +3688,7 @@ void idWeapon::Event_WeaponReloading( void ) {
 	status = WP_RELOAD;
 
     common->HapticEvent("weapon_reload", vr_weaponHand.GetInteger() ? 1 : 2, 0, 100, 0,0);
+    LH_D3Q_OnWeaponReload( this, false );
 }
 
 /*
@@ -4396,6 +4403,9 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 
 		}
 
+		// LibreHaptics: emit once per weapon shot (outside pellet loop)
+		LH_D3Q_OnWeaponFire( this, dmgPower, false );
+
 		// toss the brass
 		if( brassDelay >= 0 )
 		{
@@ -4606,6 +4616,7 @@ void idWeapon::Event_LaunchProjectilesEllipse(int num_projectiles, float spreada
     int position = vr_weaponHand.GetInteger() ? 1 : 2;
     position = commonVr->GetWeaponStabilised() ? 4 : position;
     common->HapticEvent("shotgun_fire",  position, 0, 100, 0, 0);
+    LH_D3Q_OnWeaponFire( this, power, true );
 
     // calculate the muzzle position
     /*if (barrelJointView != INVALID_JOINT && projectileDict.GetBool("launchFromBarrel")) {
@@ -4728,6 +4739,7 @@ void idWeapon::Event_LaunchPowerup(const char *powerup, float duration, int useA
     }
 
     owner->Give(powerup, va("%f", duration), GetHand());
+    LH_D3Q_OnPlayerArtifact( owner, powerup );
 
 
 }
@@ -4931,12 +4943,16 @@ void idWeapon::Event_Melee( void ) {
 			StartSoundShader( snd, SND_CHANNEL_BODY2, 0, true, NULL );
 		}
 
+		const bool hitFlesh = ( ent != NULL && ent->spawnArgs.GetBool( "bleed" ) );
+		LH_D3Q_OnWeaponMelee( this, isPlayerFlashlight, hit, hitFlesh );
+
 		idThread::ReturnInt( hit );
 
 		owner->WeaponFireFeedback( GetHand(), &weaponDef->dict );
 		return;
 	}
 
+	LH_D3Q_OnWeaponMelee( this, isPlayerFlashlight, false, false );
 	idThread::ReturnInt( 0 );
 	owner->WeaponFireFeedback( GetHand(), &weaponDef->dict );
 }

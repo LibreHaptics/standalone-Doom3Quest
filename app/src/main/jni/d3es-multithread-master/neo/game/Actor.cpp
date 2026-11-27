@@ -37,6 +37,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "Actor.h"
 #include "Vr.h"
+#include "VrLibreHaptics.h"
 
 
 /***********************************************************************
@@ -2600,6 +2601,9 @@ void idActor::PlayFootStepSound( void ) {
 	}
 	if ( *sound != '\0' ) {
 		StartSoundShader( declManager->FindSound( sound ), SND_CHANNEL_BODY, 0, false, NULL );
+		if ( IsType( idPlayer::Type ) ) {
+			LH_D3Q_OnPlayerFootstep( static_cast<idPlayer *>( this ), GetPhysics()->GetLinearVelocity( 0 ).Length() );
+		}
 	}
 }
 

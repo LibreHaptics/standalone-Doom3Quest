@@ -36,6 +36,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "../idlib/bv/Bounds.h"
 #include "Player.h"
 #include "ai/AI.h"
+#include "VrLibreHaptics.h"
 
 #define MAX_DRAG_TRACE_DISTANCE			384.0f
 #define TRACE_BOUNDS_SIZE				3.f
@@ -283,6 +284,7 @@ void idGrabber::StartDrag( idEntity* grabEnt, int id )
         idProjectile* p = (idProjectile*)grabEnt;
 
         p->CatchProjectile( thePlayer, "_catch" );
+        LH_D3Q_OnGrabberCatchProjectile( thePlayer, weapon );
 
         // Make the projectile non-solid to other projectiles/enemies (special hack for helltime hunter)
         if ( !idStr::Cmp( grabEnt->GetEntityDefName(), "projectile_helltime_killer" ) )
@@ -435,6 +437,7 @@ void idGrabber::StopDrag( bool dropOnly )
             // Koz end
 
             thePlayer->StartSoundShader( declManager->FindSound( "grabber_release" ), SND_CHANNEL_WEAPON, 0, false, NULL );
+            LH_D3Q_OnGrabberLaunch( thePlayer, weapon );
 
             // Orient projectiles away from the player
             if( ent->IsType( idProjectile::Type ) )
@@ -575,6 +578,9 @@ int idGrabber::Update( idPlayer* player, idWeapon* weap, bool hide )
         else
         {
             common->HapticEvent("chainsaw_fire", vr_weaponHand.GetInteger() ? 1 : 2, 0, 100, 0, 0);
+            float holdTotalMs = g_grabberHoldSeconds.GetFloat() * 1000.0f;
+            float holdProg = ( holdTotalMs > 1.0f ) ? ( 1.0f - (float)( endTime - gameLocal.time ) / holdTotalMs ) : 0.5f;
+            LH_D3Q_OnGrabberHold( player, weapon, holdProg );
         }
     }
 

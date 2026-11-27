@@ -37,6 +37,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "SmokeParticles.h"
 
 #include "Projectile.h"
+#include "VrLibreHaptics.h"
 
 /*
 ===============================================================================
@@ -1781,6 +1782,7 @@ void idSoulCubeMissile::Think( void ) {
 				ownerEnt = owner.GetEntity();
 				if ( ownerEnt && ownerEnt->IsType( idPlayer::Type ) ) {
 					static_cast<idPlayer *>( ownerEnt )->SetSoulCubeProjectile( NULL );
+					LH_D3Q_OnPlayerSoulCubeReturn( static_cast<idPlayer *>( ownerEnt ) );
 				}
 
 				state = FIZZLED;

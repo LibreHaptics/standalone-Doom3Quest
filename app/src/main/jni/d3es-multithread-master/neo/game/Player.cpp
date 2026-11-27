@@ -44,6 +44,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Fx.h"
 #include "Misc.h"
 #include "Vr.h"
+#include "VrLibreHaptics.h"
 #include "idlib/Lib.h"
 #include "Mover.h"
 #include "sys/sys_public.h"
@@ -1059,6 +1060,7 @@ bool idInventory::Give( idPlayer *owner, const idDict &spawnArgs, const char *st
 			if ( idStr::Length( name ) ) {
 				AddPickupName( name, "", owner );
 			}
+			LH_D3Q_OnPlayerPickup( owner, LH_D3Q_PICKUP_AMMO, amount );
 		}
 	} else if ( !idStr::Icmp( statname, "armor" ) ) {
 		if ( armor >= maxarmor ) {
@@ -1072,6 +1074,7 @@ bool idInventory::Give( idPlayer *owner, const idDict &spawnArgs, const char *st
 			}
 
 			common->HapticEvent("pickup_shield", 0, 0, amount * 5, 0, 0);
+			LH_D3Q_OnPlayerPickup( owner, LH_D3Q_PICKUP_ARMOR, amount );
 
 			nextArmorDepleteTime = 0;
 			armorPulse = true;
@@ -1081,6 +1084,7 @@ bool idInventory::Give( idPlayer *owner, const idDict &spawnArgs, const char *st
 		i = atoi(temp.Mid(7, 2));
 		if ( i != -1 ) {
 			common->HapticEvent("pickup_ammo", 0, 0, 100, 0, 0);
+			LH_D3Q_OnPlayerPickup( owner, LH_D3Q_PICKUP_AMMO, 1 );
 		}
 	} else if (!idStr::Icmp(statname, "invulnerability")) {
 		owner->GivePowerUp(INVULNERABILITY, SEC2MS(atof(value)));
@@ -1138,6 +1142,7 @@ bool idInventory::Give( idPlayer *owner, const idDict &spawnArgs, const char *st
 					tookWeapon = true;
 
 					common->HapticEvent("pickup_weapon", 0, 0, 100, 0, 0);
+					LH_D3Q_OnPlayerPickup( owner, LH_D3Q_PICKUP_WEAPON, 1 );
 
 					if ( owner->GetUserInfo()->GetBool( "ui_autoSwitch" ) && idealWeapon ) {
 						assert( !gameLocal.isClient );
@@ -4890,6 +4895,7 @@ void idPlayer::FlashlightOff()
     }
     //flashlight->FlashlightOff();
     flashlight->FlashlightOff();
+    LH_D3Q_OnPlayerFlashlightToggle( this );
 
 
     // Koz
@@ -4947,6 +4953,7 @@ void idPlayer::FlashlightOn()
 	}
 
 	flashlight->FlashlightOn();
+	LH_D3Q_OnPlayerFlashlightToggle( this );
 
 	// Koz pose the hand
 	const function_t* func;
@@ -5056,6 +5063,7 @@ bool idPlayer::Give( const char *statname, const char *value, int hand  ) {
 			if ( hud ) {
 				hud->HandleNamedEvent( "healthPulse" );
 			}
+			LH_D3Q_OnPlayerPickup( this, LH_D3Q_PICKUP_HEALTH, amount );
 		}
 
 	} else if ( !idStr::Icmp( statname, "stamina" ) ) {
@@ -5285,6 +5293,7 @@ bool idPlayer::GivePowerUp( int powerup, int time ) {
 				if ( baseSkinName.Length() ) {
 					powerUpSkin = declManager->FindSkin( baseSkinName + "_berserk" );
 				}
+				LH_D3Q_OnPlayerArtifact( this, "berserk" );
 				break;
 			}
 			case INVISIBILITY: {
@@ -5335,6 +5344,7 @@ bool idPlayer::GivePowerUp( int powerup, int time ) {
 					PostEventMS(&EV_StartSoundShader, 0, sound, SND_CHANNEL_DEMONIC);
 				}
 
+				LH_D3Q_OnPlayerArtifact( this, "helltime" );
 				break;
 			}
 			case ENVIROSUIT: {
@@ -5383,6 +5393,7 @@ bool idPlayer::GivePowerUp( int powerup, int time ) {
 				}
 			}
 
+			LH_D3Q_OnPlayerArtifact( this, "invulnerability" );
 			break;
 			}
 		}
@@ -5796,6 +5807,7 @@ void idPlayer::GiveSecurity( const char *security ) {
 	}
 
 	common->HapticEvent("pda_alarm", 0, 0, 100, 0, 0);
+	LH_D3Q_OnPlayerPdaEvent( this, LH_D3Q_PDA_ALARM );
 }
 
 /*
@@ -5817,6 +5829,7 @@ void idPlayer::GiveEmail( const char *emailName ) {
 	}
 
 	common->HapticEvent("pda_alarm", 0, 0, 100, 0, 0);
+	LH_D3Q_OnPlayerPdaEvent( this, LH_D3Q_PDA_ALARM );
 }
 
 
@@ -6291,6 +6304,7 @@ void idPlayerHand::NextBestWeapon()
     }
 
 	common->HapticEvent("weapon_switch", 0, 0, 100, 0, 0);
+	LH_D3Q_OnWeaponSwitch( owner, whichHand );
 }
 
 /*
@@ -6481,6 +6495,7 @@ void idPlayerHand::NextWeapon( int dir )
             }
 
 			common->HapticEvent("weapon_switch", 0, 0, 100, 0, 0);
+			LH_D3Q_OnWeaponSwitch( owner, whichHand );
 		}
     }
 
@@ -6664,6 +6679,7 @@ void idPlayerHand::SelectWeapon( int num, bool force, bool specific )
         owner->UpdateHudWeapon( whichHand );
 
 		common->HapticEvent("weapon_switch", 0, 0, 100, 0, 0);
+		LH_D3Q_OnWeaponSwitch( owner, whichHand );
     }
 }
 
@@ -8319,6 +8335,7 @@ bool idPlayer::HandleSingleGuiCommand( idEntity *entityGui, idLexer *src ) {
 			if ( health > 100 ) {
 				health = 100;
 			}
+			LH_D3Q_OnPlayerHealStation( this, health, 100 );
 		}
 		return true;
 	}
@@ -9076,6 +9093,7 @@ void idPlayer::UpdateFocus( void ) {
 								hands[fingerHand].SetControllerShake( 0.1f, 12, 0.8f, 12 );
 
 								common->HapticEvent("pda_touch", 0, 0, 100, 0, 0);
+								LH_D3Q_OnPlayerPdaEvent( this, LH_D3Q_PDA_TOUCH );
 
 								focusTime = gameLocal.time + FOCUS_GUI_TIME;
 								break;
@@ -9310,6 +9328,7 @@ bool idPlayer::UpdateFocusPDA()
 						hands[pdahand].SetControllerShake( 0.1f, 12, 0.8f, 12 );
 
                         common->HapticEvent("pda_touch", 0, 0, 100, 0, 0);
+                        LH_D3Q_OnPlayerPdaEvent( this, LH_D3Q_PDA_TOUCH );
 					}
 					commonVr->scanningPDA = false;
 					return true;
@@ -9539,6 +9558,8 @@ void idPlayer::CrashLand( const idVec3 &oldOrigin, const idVec3 &oldVelocity ) {
 		if ( !noDamage ) {
 			pain_debounce_time = gameLocal.time + pain_delay + 1;  // ignore pain since we'll play our landing anim
 			Damage( NULL, NULL, idVec3( 0, 0, -1 ), "damage_fatalfall", 1.0f, 0 );
+		} else {
+			LH_D3Q_OnPlayerCrashLand( this, delta, false );
 		}
 	} else if ( delta > hardDelta ) {
 		AI_HARDLANDING = true;
@@ -9547,6 +9568,8 @@ void idPlayer::CrashLand( const idVec3 &oldOrigin, const idVec3 &oldVelocity ) {
 		if ( !noDamage ) {
 			pain_debounce_time = gameLocal.time + pain_delay + 1;  // ignore pain since we'll play our landing anim
 			Damage( NULL, NULL, idVec3( 0, 0, -1 ), "damage_hardfall", 1.0f, 0 );
+		} else {
+			LH_D3Q_OnPlayerCrashLand( this, delta, false );
 		}
 	} else if ( delta > 30 ) {
 		AI_HARDLANDING = true;
@@ -9555,11 +9578,14 @@ void idPlayer::CrashLand( const idVec3 &oldOrigin, const idVec3 &oldVelocity ) {
 		if ( !noDamage ) {
 			pain_debounce_time = gameLocal.time + pain_delay + 1;  // ignore pain since we'll play our landing anim
 			Damage( NULL, NULL, idVec3( 0, 0, -1 ), "damage_softfall", 1.0f, 0 );
+		} else {
+			LH_D3Q_OnPlayerCrashLand( this, delta, false );
 		}
 	} else if ( delta > 7 ) {
 		AI_SOFTLANDING = true;
 		landChange	= -8;
 		landTime	= gameLocal.time;
+		LH_D3Q_OnPlayerCrashLand( this, delta, false );
 	} else if ( delta > 3 ) {
 		// just walk on
 	}
@@ -10813,6 +10839,7 @@ void idPlayer::TogglePDA( int hand  ) {
 		hud->HandleNamedEvent( "videoPickupHide" );
 
 		common->HapticEvent("pda_open", 0, 0, 100, 0, 0);
+		LH_D3Q_OnPlayerPdaEvent( this, LH_D3Q_PDA_OPEN );
 	} else {
 		inventory.selPDA = objectiveSystem->State().GetInt( "listPDA_sel_0" );
 		inventory.selVideo = objectiveSystem->State().GetInt( "listPDAVideo_sel_0" );
@@ -10821,6 +10848,7 @@ void idPlayer::TogglePDA( int hand  ) {
 		objectiveSystem->Activate( false, gameLocal.time );
 
 		common->HapticEvent("pda_close", 0, 0, 100, 0, 0);
+		LH_D3Q_OnPlayerPdaEvent( this, LH_D3Q_PDA_CLOSE );
 	}
 	//objectiveSystemOpen ^= 1;
 	objectiveSystemOpen = !objectiveSystemOpen;
@@ -12825,6 +12853,12 @@ void idPlayer::Think( void ) {
 
 	UpdateAir();
 
+	{
+		const int maxAir = pm_airTics.GetInteger();
+		const int airPct = ( maxAir > 0 ) ? ( 100 * airTics / maxAir ) : 100;
+		LH_D3Q_OnFrame( this, airless, airPct );
+	}
+
 	UpdatePowerupHud();
 
 	UpdateHud();
@@ -13339,6 +13373,7 @@ void idPlayer::Killed( idEntity *inflictor, idEntity *attacker, int damage, cons
 	}
 
 	AI_DEAD = true;
+	LH_D3Q_OnPlayerDeath( this );
 	SetAnimState( ANIMCHANNEL_LEGS, "Legs_Death", 4 );
 	SetAnimState( ANIMCHANNEL_TORSO, "Torso_Death", 4 );
 	SetWaitState( "" );
@@ -13685,6 +13720,7 @@ void idPlayer::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &di
 	idVec3		damage_from;
 	idVec3		localDamageVector;
 	float		attackerPushScale;
+	const bool	lhWasDead = AI_DEAD;
 	SetTimeState ts(timeGroup);
 
 	// damage is only processed on server
@@ -13873,12 +13909,20 @@ void idPlayer::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &di
 		float hapticLevel = 80 + Min<float>(damage * 4, 120.0);
 
 		//Indicate head damage if appropriate
-		if ( location >= 0 && location < damageGroups.Size() &&
-				strstr( damageGroups[location].c_str(), "head" ) ) {
+		const bool isHeadshot = ( location >= 0 && location < damageGroups.Size() &&
+				strstr( damageGroups[location].c_str(), "head" ) != NULL );
+		if ( isHeadshot ) {
 			common->HapticEvent(damageDefName, 4, 0, hapticLevel, damageYaw.yaw, yHeight);
 		} else {
             common->HapticEvent(damageDefName, 0, 0, hapticLevel, damageYaw.yaw, yHeight);
         }
+
+		if ( !lhWasDead ) {
+			LH_D3Q_OnPlayerDamage(
+				this, inflictor, attacker, dir, damageDefName, &damageDef->dict,
+				damage, armorSave, inventory.armor, isHeadshot
+			);
+		}
 	}
 
 	lastDamageDef = damageDef->Index();
@@ -13937,6 +13981,8 @@ void idPlayer::Teleport( const idVec3 &origin, const idAngles &angles, idEntity 
 	if (PowerUpActive(HELLTIME)) {
 		StopHelltime();
 	}
+
+	LH_D3Q_OnPlayerTeleport( this );
 }
 
 /*
@@ -16065,6 +16111,7 @@ void idPlayer::AddAIKill( void ) {
 		if ( inventory.ammo[ ammo_souls ] >= max_souls ) {
 			hud->HandleNamedEvent( "soulCubeReady" );
 			StartSound( "snd_soulcube_ready", SND_CHANNEL_ANY, 0, false, NULL );
+			LH_D3Q_OnPlayerSoulCubeReady( this );
 		}
 	}
 }

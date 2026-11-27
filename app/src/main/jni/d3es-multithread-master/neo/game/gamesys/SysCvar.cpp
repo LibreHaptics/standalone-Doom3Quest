@@ -385,3 +385,14 @@ idCVar g_grabberHardStop(			"g_grabberHardStop",		"1",			CVAR_GAME | CVAR_BOOL |
 idCVar g_grabberDamping(			"g_grabberDamping",			"0.5",			CVAR_GAME | CVAR_FLOAT | CVAR_CHEAT, "damping of grabber" );
 
 idCVar g_xp_bind_run_once( "g_xp_bind_run_once", "0", CVAR_GAME | CVAR_BOOL | CVAR_ARCHIVE, "Rebind all controls once for D3XP." );
+
+// LibreHaptics CVARS
+idCVar lh_enable(        "lh_enable",        "1",         CVAR_GAME | CVAR_BOOL    | CVAR_ARCHIVE, "Enable LibreHaptics UDP telemetry" );
+idCVar lh_host(          "lh_host",          "127.0.0.1", CVAR_GAME                | CVAR_ARCHIVE, "LibreHaptics Player Lite UDP host" );
+idCVar lh_port(          "lh_port",          "19800",     CVAR_GAME | CVAR_INTEGER | CVAR_ARCHIVE, "LibreHaptics Player Lite UDP port", 1, 65535 );
+idCVar lh_intensity(     "lh_intensity",     "1.0",       CVAR_GAME | CVAR_FLOAT   | CVAR_ARCHIVE, "LibreHaptics global intensity multiplier (0.0..2.0)", 0.0f, 2.0f );
+idCVar lh_heartbeat(     "lh_heartbeat",     "1",         CVAR_GAME | CVAR_BOOL    | CVAR_ARCHIVE, "Enable dynamic low-HP heartbeat haptics (HP <= 30)" );
+idCVar lh_oxygen(        "lh_oxygen",        "1",         CVAR_GAME | CVAR_BOOL    | CVAR_ARCHIVE, "Enable Mars surface low-oxygen warning haptics" );
+idCVar lh_footsteps(     "lh_footsteps",     "0",         CVAR_GAME | CVAR_BOOL    | CVAR_ARCHIVE, "Enable optional subtle footstep haptics on feet zone" );
+idCVar lh_chainsaw_idle( "lh_chainsaw_idle", "0",         CVAR_GAME | CVAR_BOOL    | CVAR_ARCHIVE, "Enable optional gentle chainsaw idle rumble" );
+idCVar lh_debug(         "lh_debug",         "0",         CVAR_GAME | CVAR_BOOL    | CVAR_ARCHIVE, "Log outgoing LibreHaptics UDP packets and effect hashes" );

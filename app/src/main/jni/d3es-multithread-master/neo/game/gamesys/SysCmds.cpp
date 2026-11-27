@@ -41,6 +41,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "WorldSpawn.h"
 #include "Fx.h"
 #include "Misc.h"
+#include "VrLibreHaptics.h"
 
 #include "SysCmds.h"
 
@@ -2490,6 +2491,10 @@ void idGameLocal::InitConsoleCommands( void ) {
 	cmdSystem->AddCommand( "testid",				Cmd_TestId_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"output the string for the specified id." );
 
 	cmdSystem->AddCommand("setActorState",			Cmd_SetActorState_f,		CMD_FL_GAME|CMD_FL_CHEAT,	"Manually sets an actors script state", idGameLocal::ArgCompletion_EntityName);
+
+	// LibreHaptics console commands
+	cmdSystem->AddCommand( "lh_status",				Cmd_LH_Status_f,			CMD_FL_GAME,				"shows LibreHaptics UDP telemetry status" );
+	cmdSystem->AddCommand( "lh_test",				Cmd_LH_Test_f,				CMD_FL_GAME,				"triggers a LibreHaptics haptic test effect" );
 }
 
 /*

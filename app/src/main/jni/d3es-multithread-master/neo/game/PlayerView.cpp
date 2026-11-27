@@ -33,6 +33,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "gamesys/SaveGame.h"
 #include "GameBase.h"
 #include "Player.h"
+#include "VrLibreHaptics.h"
 
 #include "PlayerView.h"
 
@@ -436,6 +437,7 @@ void idPlayerView::CalculateShake() {
         //generic rumbling - keep it low
         common->HapticEvent("rumble_front", 0, 0, 30.0f * idMath::ClampFloat(0.1, 1.0, shakeVolume*2.0f + 0.1f), highDuration, 0);
         common->HapticEvent("rumble_back", 0, 0, 30.0f * idMath::ClampFloat(0.1, 1.0, shakeVolume*2.0f + 0.1f), highDuration, 0);
+        LH_D3Q_OnScreenShake( player, shakeVolume, (float)highDuration );
     }
 }
 

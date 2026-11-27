@@ -296,6 +296,17 @@ extern idCVar g_useWeaponDepthHack;
 extern idCVar g_weaponShadows;
 extern idCVar timescale;
 
+// LibreHaptics CVARS
+extern idCVar lh_enable;
+extern idCVar lh_host;
+extern idCVar lh_port;
+extern idCVar lh_intensity;
+extern idCVar lh_heartbeat;
+extern idCVar lh_oxygen;
+extern idCVar lh_footsteps;
+extern idCVar lh_chainsaw_idle;
+extern idCVar lh_debug;
+
 
 
 extern const char *si_gameTypeArgs[];

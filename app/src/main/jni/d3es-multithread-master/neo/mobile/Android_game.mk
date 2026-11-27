@@ -109,6 +109,7 @@ src_game = \
 	game/Target.cpp \
 	game/Trigger.cpp \
 	game/Vr.cpp \
+	game/VrLibreHaptics.cpp \
 	game/Weapon.cpp \
 	game/WorldSpawn.cpp \
 	game/ai/AAS.cpp \

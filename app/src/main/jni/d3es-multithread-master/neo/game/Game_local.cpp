@@ -50,6 +50,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/Licensee.h" // DG: for ID__DATE__
 
 #include "Game_local.h"
+#include "VrLibreHaptics.h"
 #include "../../../Doom3Quest/VrClientInfo.h"
 
 bool oldSaveVersion = false; //Lubos
@@ -386,6 +387,7 @@ void idGameLocal::Init( void ) {
 	idClass::Init();
 
 	InitConsoleCommands();
+	LH_D3Q_Init();
 
 	if (!g_xp_bind_run_once.GetBool()) {
 		//The default config file contains remapped controls that support the XP weapons
@@ -461,6 +463,7 @@ void idGameLocal::Shutdown( void ) {
 
 	Printf( "----- Game Shutdown -----\n" );
 
+	LH_D3Q_Shutdown();
 	mpGame.Shutdown();
 
 	MapShutdown();
@@ -1770,6 +1773,7 @@ void idGameLocal::InitFromNewMap( const char *mapName, idRenderWorld *renderWorl
 	animationLib.FlushUnusedAnims();
 
 	gamestate = GAMESTATE_ACTIVE;
+	LH_D3Q_ResetState();
 }
 
 /*
@@ -2103,6 +2107,7 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	}
 
 	gamestate = GAMESTATE_ACTIVE;
+	LH_D3Q_ResetState();
 
 	return true;
 }
@@ -2191,6 +2196,7 @@ void idGameLocal::MapShutdown( void ) {
 	gameSoundWorld = NULL;
 
 	gamestate = GAMESTATE_NOMAP;
+	LH_D3Q_ResetState();
 }
 
 /*
@@ -4451,6 +4457,8 @@ void idGameLocal::RadiusDamage( const idVec3 &origin, idEntity *inflictor, idEnt
 		ignoreDamage = static_cast<idAFAttachment*>(ignoreDamage)->GetBody();
 	}
 
+	bool localPlayerDamaged = false;
+
 	// apply damage to the entities
 	for ( e = 0; e < numListedEntities; e++ ) {
 		ent = entityList[ e ];
@@ -4502,6 +4510,9 @@ void idGameLocal::RadiusDamage( const idVec3 &origin, idEntity *inflictor, idEnt
 			}
 
 			ent->Damage( inflictor, attacker, dir, damageDefName, damageScale, INVALID_JOINT );
+			if ( ent == GetLocalPlayer() ) {
+				localPlayerDamaged = true;
+			}
 
             // If the player is local. SHAkkkkkkeeee!
             if( !gameLocal.isMultiplayer && GetLocalPlayer() )
@@ -4517,6 +4528,8 @@ void idGameLocal::RadiusDamage( const idVec3 &origin, idEntity *inflictor, idEnt
             }
 		}
 	}
+
+	LH_D3Q_OnRadiusExplosion( origin, (float)radius, dmgPower, localPlayerDamaged );
 
 	// push physics objects
 	if ( push ) {
