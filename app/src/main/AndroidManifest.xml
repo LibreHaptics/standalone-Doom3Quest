@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
 		package="com.drbeef.doom3quest"
-		android:versionCode="48"
-		android:versionName="1.4.8"
+		android:versionCode="49"
+		android:versionName="1.4.8.1"
 		android:installLocation="auto">
 
 
@@ -17,6 +17,11 @@
 	<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 	<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
 	<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+
+	<!-- Android 11+ package visibility for LibreHaptics Player Lite (:loom_service OOM binding) -->
+	<queries>
+		<package android:name="org.librehaptics.player.quest" />
+	</queries>
 
 	<application android:allowBackup="false"
 		android:icon="@drawable/ic_d3q"
