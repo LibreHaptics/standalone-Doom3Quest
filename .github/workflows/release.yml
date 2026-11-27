@@ -26,5 +26,5 @@ jobs:
       apk_glob: "Doom3Quest-*-arm64.apk"
       release_asset_prefix: "Doom3Quest"
       tag: ${{ inputs.tag }}
-      publish_release: ${{ inputs.publish_release }}
+      publish_release: ${{ github.event_name == 'push' || inputs.publish_release }}
     secrets: inherit
