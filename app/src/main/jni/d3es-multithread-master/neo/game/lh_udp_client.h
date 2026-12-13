@@ -233,17 +233,17 @@ LH_UDP_API void lh_udp_reset_stats(void);
 /* ============================================================================
  * INLINE PACKET BUILDERS (available to all includers, C99 and C++ compatible)
  * ============================================================================ */
-#ifdef __cplusplus
-#include <cmath>
-#include <cstring>
-#define LH_ISFINITE(x) std::isfinite(x)
-#define LH_SQRTF(x)    std::sqrt(x)
-#else
 #include <math.h>
 #include <string.h>
-#define LH_ISFINITE(x) isfinite(x)
-#define LH_SQRTF(x)    sqrtf(x)
-#endif
+
+static inline bool lh_is_finite_f(float v) {
+    uint32_t bits;
+    memcpy(&bits, &v, sizeof(bits));
+    return (bits & 0x7F800000u) != 0x7F800000u;
+}
+
+#define LH_ISFINITE(x) lh_is_finite_f((float)(x))
+#define LH_SQRTF(x)    sqrtf((float)(x))
 
 static inline float lh_sanitize_clamp(float v, float lo, float hi, float fallback) {
     if (!LH_ISFINITE(v)) return fallback;
@@ -391,7 +391,18 @@ static inline LH_EventPacket lh_make_stop_by_hash(uint32_t effect_hash, bool as_
  * ============================================================================ */
 #ifdef LH_UDP_IMPLEMENTATION
 
-#include <stdio.h>
+static void lh_copy_str(char *dst, size_t dst_size, const char *src) {
+    size_t len;
+    if (!dst || dst_size == 0u) return;
+    if (!src) {
+        dst[0] = '\0';
+        return;
+    }
+    len = strlen(src);
+    if (len >= dst_size) len = dst_size - 1u;
+    if (len > 0u) memcpy(dst, src, len);
+    dst[len] = '\0';
+}
 
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 #include <arpa/inet.h>
@@ -453,7 +464,7 @@ bool lh_udp_configure(const char *host, uint16_t port) {
         (void)inet_pton(AF_INET, safe_host, &addr.sin_addr);
     }
 
-    snprintf(g_lh_udp_host, sizeof(g_lh_udp_host), "%s", safe_host);
+    lh_copy_str(g_lh_udp_host, sizeof(g_lh_udp_host), safe_host);
     g_lh_udp_port = safe_port;
     g_lh_udp_addr = addr;
     __atomic_store_n(&g_lh_udp_addr_valid, true, __ATOMIC_RELEASE);
@@ -639,7 +650,7 @@ bool lh_udp_send_stop_by_hash(uint32_t effect_hash) {
 
 void lh_udp_get_stats(LH_UdpStats *out_stats) {
     if (!out_stats) return;
-    snprintf(out_stats->host, sizeof(out_stats->host), "%s", g_lh_udp_host);
+    lh_copy_str(out_stats->host, sizeof(out_stats->host), g_lh_udp_host);
     out_stats->port = g_lh_udp_port;
     out_stats->enabled = __atomic_load_n(&g_lh_udp_enabled, __ATOMIC_ACQUIRE);
     out_stats->socket_ready = (__atomic_load_n(&g_lh_udp_fd, __ATOMIC_ACQUIRE) >= 0 &&
@@ -663,7 +674,7 @@ static bool     g_lh_stub_enabled  = false;
 static float    g_lh_stub_scale    = 1.0f;
 
 bool lh_udp_configure(const char *host, uint16_t port) {
-    snprintf(g_lh_stub_host, sizeof(g_lh_stub_host), "%s", (host && host[0]) ? host : LH_UDP_DEFAULT_HOST);
+    lh_copy_str(g_lh_stub_host, sizeof(g_lh_stub_host), (host && host[0]) ? host : LH_UDP_DEFAULT_HOST);
     g_lh_stub_port = (port > 0) ? port : LH_UDP_DEFAULT_PORT;
     return false;
 }
@@ -708,7 +719,7 @@ bool lh_udp_send_stop_by_hash(uint32_t effect_hash) {
 
 void lh_udp_get_stats(LH_UdpStats *out_stats) {
     if (!out_stats) return;
-    snprintf(out_stats->host, sizeof(out_stats->host), "%s", g_lh_stub_host);
+    lh_copy_str(out_stats->host, sizeof(out_stats->host), g_lh_stub_host);
     out_stats->port = g_lh_stub_port;
     out_stats->enabled = g_lh_stub_enabled;
     out_stats->socket_ready = false;
