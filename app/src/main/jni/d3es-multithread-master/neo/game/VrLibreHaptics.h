@@ -101,6 +101,16 @@ typedef enum {
     LH_D3Q_PDA_ALARM = 3
 } LH_D3Q_PdaEvent;
 
+typedef enum {
+    LH_D3Q_SUST_NONE          = 0u,
+    LH_D3Q_SUST_BFG_CHARGE    = 1u << 0,
+    LH_D3Q_SUST_CHAINGUN_SPIN = 1u << 1,
+    LH_D3Q_SUST_GRABBER_HOLD  = 1u << 2,
+    LH_D3Q_SUST_CHAINSAW_IDLE = 1u << 3,
+    LH_D3Q_SUST_CHAINSAW_HIT  = 1u << 4,
+    LH_D3Q_SUST_CHAINSAW_FIRE = 1u << 5
+} LH_D3Q_SustainedBit;
+
 /* ============================================================================
  * Lifecycle & Pure Testable Entry Points (host unit tests + idTech 4 hooks)
  * ============================================================================ */
@@ -108,6 +118,9 @@ typedef enum {
 void LH_D3Q_Init(void);
 void LH_D3Q_Shutdown(void);
 void LH_D3Q_ResetState(void);
+void LH_D3Q_StopSustained(uint32_t bit_mask);
+void LH_D3Q_StopAllSustained(void);
+uint32_t LH_D3Q_GetActiveSustainedMask(void);
 
 /**
  * Projects an idTech 4 world-space delta (sourcePos - playerChestPos, +Z up,
@@ -247,6 +260,10 @@ bool LH_D3Q_TriggerTestEffect(
     bool is_left_handed,
     bool is_stabilised
 );
+
+#ifdef LH_STANDALONE_TEST
+void LH_D3Q_SetTestNowMs(uint64_t now_ms);
+#endif
 
 #ifdef __cplusplus
 } /* extern "C" */

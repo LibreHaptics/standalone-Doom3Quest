@@ -235,15 +235,16 @@ static void test_damage_classification_and_synthesis() {
     const float src_front[3] = { 90.0f, 0.0f, 46.0f };
     LH_EventPacket rx[8];
 
-    /* 2. Lateral flank bullet -> single clean 64B packet on unit cylinder, PREFER_EMS */
+    /* 2. Lateral flank bullet -> single clean 64B packet on unit cylinder, no C.1 PENETRATION, SUPPRESS_EMS on torso */
     EXPECT_TRUE(LH_D3Q_ProcessDamage(20, 4, 20, LH_D3Q_DMG_BULLET, false, src_right, nullptr, chest, 0.0f, true), "flank bullet");
     size_t n = recv_packets(rx, 8);
     EXPECT_TRUE(n == 1, "Lateral flank hit must emit exactly 1 packet (no duplication)");
     EXPECT_TRUE(rx[0].bus_id == LH_BUS_CRITICAL_IMPACT, "CriticalImpact bus");
     EXPECT_NEAR(rx[0].entry_pos[0], 1.0f, 0.02f, "Right flank X=+1.0");
     EXPECT_NEAR(rx[0].entry_pos[2], 0.0f, 0.02f, "Right flank Z=0.0");
-    EXPECT_TRUE((rx[0].flags & LH_FLAG_PREFER_EMS) != 0 && has_exclusive_ems_flag(rx[0].flags), "Bullet PREFER_EMS");
-    EXPECT_TRUE((rx[0].flags & LH_FLAG_PENETRATION) != 0, "Bullet PENETRATION");
+    EXPECT_TRUE((rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && has_exclusive_ems_flag(rx[0].flags), "Torso bullet SUPPRESS_EMS");
+    EXPECT_TRUE((rx[0].flags & LH_FLAG_PENETRATION) == 0, "C.1 DamageBullet must NOT set PENETRATION");
+    EXPECT_TRUE(rx[0].payload.synth.decay_ms >= 95.0f, "DamageBullet decay >= 95 ms");
     EXPECT_TRUE(rx[0].payload.synth.effect_hash == lh_fnv1a_hash("DamageBullet"), "DamageBullet hash");
 
     /* 3. Majority armor absorption -> DamageArmor with higher frequency */
@@ -253,25 +254,27 @@ static void test_damage_classification_and_synthesis() {
     EXPECT_TRUE(n == 1, "Armor majority 1 packet");
     EXPECT_TRUE(rx[0].payload.synth.effect_hash == lh_fnv1a_hash("DamageArmor"), "DamageArmor hash");
     EXPECT_TRUE(rx[0].payload.synth.base_freq_hz > bullet_freq, "DamageArmor harder/higher freq");
-    EXPECT_TRUE((rx[0].flags & LH_FLAG_PREFER_EMS) != 0, "Penetrating armor hit preserves PREFER_EMS");
+    EXPECT_TRUE((rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && (rx[0].flags & LH_FLAG_PENETRATION) == 0, "DamageArmor torso SUPPRESS_EMS & no C.1 PENETRATION");
 
     /* 4. Fallback dir vector negation (dir = attacker -> player; hit from behind => dir = (+1, 0, 0) => TCS Z = -1) */
     const float dir_from_behind[3] = { 1.0f, 0.0f, 0.0f };
     EXPECT_TRUE(LH_D3Q_ProcessDamage(18, 0, 0, LH_D3Q_DMG_MELEE, false, nullptr, dir_from_behind, chest, 0.0f, false), "dir fallback");
     n = recv_packets(rx, 8);
     EXPECT_TRUE(n == 1 && rx[0].entry_pos[2] < -0.95f, "Negated dir points behind player (Z=-1)");
-    EXPECT_TRUE((rx[0].flags & LH_FLAG_PREFER_EMS) != 0, "Melee PREFER_EMS");
+    EXPECT_TRUE((rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0, "Melee torso SUPPRESS_EMS");
     EXPECT_TRUE(rx[0].payload.synth.effect_hash == lh_fnv1a_hash("DamageMelee"), "DamageMelee hash");
 
-    /* 5. Headshot skeletal hit-group override */
+    /* 5. Headshot skeletal hit-group override -> Head + Collarbone Torso 2-packet batch */
     EXPECT_TRUE(LH_D3Q_ProcessDamage(28, 0, 0, LH_D3Q_DMG_PLASMA, true, src_front, nullptr, chest, 0.0f, true), "headshot plasma");
     n = recv_packets(rx, 8);
-    EXPECT_TRUE(n == 1 && rx[0].zone_hint == LH_ZONE_HEAD && (rx[0].flags & LH_FLAG_HEADSHOT) != 0, "Headshot zone + flag");
+    EXPECT_TRUE(n == 2 && rx[0].zone_hint == LH_ZONE_HEAD && (rx[0].flags & LH_FLAG_HEADSHOT) != 0, "Headshot zone + flag");
+    EXPECT_TRUE(rx[1].zone_hint == LH_ZONE_TORSO && rx[1].entry_pos[1] >= 0.5f, "Headshot collarbone Torso packet");
     EXPECT_NEAR(rx[0].entry_pos[1], 1.35f, 0.01f, "Headshot Y=+1.35");
-    EXPECT_TRUE((rx[0].flags & LH_FLAG_PREFER_EMS) != 0, "Plasma PREFER_EMS");
-    EXPECT_TRUE(rx[0].payload.synth.effect_hash == lh_fnv1a_hash("DamagePlasma"), "DamagePlasma hash");
+    EXPECT_TRUE((rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && (rx[1].flags & LH_FLAG_SUPPRESS_EMS) != 0, "Headshot batch SUPPRESS_EMS");
+    EXPECT_TRUE(rx[0].payload.synth.effect_hash == lh_fnv1a_hash("DamagePlasma") &&
+                rx[1].payload.synth.effect_hash == lh_fnv1a_hash("DamagePlasma"), "Headshot batch shares DamagePlasma hash");
 
-    /* 6. Explosion, Fall, Suffocate, Burn, Crush -> all SUPPRESS_EMS */
+    /* 6. Explosion, Fall, Suffocate, Burn, Fire, Crush -> all SUPPRESS_EMS on torso */
     EXPECT_TRUE(LH_D3Q_ProcessDamage(42, 0, 0, LH_D3Q_DMG_EXPLOSION, false, src_front, nullptr, chest, 0.0f, true), "explosion dmg");
     n = recv_packets(rx, 8);
     EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && (rx[0].flags & LH_FLAG_BYPASS_LIMITER) != 0, "Explosion SUPPRESS_EMS + BYPASS");
@@ -292,15 +295,20 @@ static void test_damage_classification_and_synthesis() {
     n = recv_packets(rx, 8);
     EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("DamageBurn"), "Burn SUPPRESS_EMS");
 
+    EXPECT_TRUE(LH_D3Q_ProcessDamage(24, 0, 0, LH_D3Q_DMG_FIRE, false, src_front, nullptr, chest, 0.0f, true), "fire");
+    n = recv_packets(rx, 8);
+    EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("DamageFire"), "DamageFire SUPPRESS_EMS");
+
     EXPECT_TRUE(LH_D3Q_ProcessDamage(25, 0, 0, LH_D3Q_DMG_CRUSH, false, src_front, nullptr, chest, 0.0f, true), "crush");
     n = recv_packets(rx, 8);
     EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("DamageCrush"), "Crush SUPPRESS_EMS");
 
-    /* 7. Shock -> dual EMS arms + shared hash */
+    /* 7. Shock -> torso SUPPRESS_EMS + dual EMS arms + shared hash */
     EXPECT_TRUE(LH_D3Q_ProcessDamage(22, 0, 0, LH_D3Q_DMG_SHOCK, false, src_front, nullptr, chest, 0.0f, true), "shock");
     n = recv_packets(rx, 8);
     EXPECT_TRUE(n == 3 && rx[1].zone_hint == LH_ZONE_ARM_LEFT && rx[2].zone_hint == LH_ZONE_ARM_RIGHT, "Shock torso + dual arms");
-    EXPECT_TRUE((rx[0].flags & LH_FLAG_PREFER_EMS) != 0 && (rx[1].flags & LH_FLAG_PREFER_EMS) != 0, "Shock PREFER_EMS");
+    EXPECT_TRUE((rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && (rx[1].flags & LH_FLAG_PREFER_EMS) != 0 && (rx[2].flags & LH_FLAG_PREFER_EMS) != 0,
+                "Shock torso SUPPRESS_EMS + arms PREFER_EMS");
     EXPECT_TRUE(rx[0].payload.synth.effect_hash == rx[1].payload.synth.effect_hash &&
                 rx[1].payload.synth.effect_hash == rx[2].payload.synth.effect_hash, "Shock shared hash");
 
@@ -368,6 +376,11 @@ static void test_arsenal_handedness_and_batches() {
 
     EXPECT_TRUE(LH_D3Q_ProcessWeaponFire(LH_D3Q_WEAP_BFG, false, true, 1.0f), "BFGFire");
     n = recv_packets(rx, 8);
+    EXPECT_TRUE(n == 1 && rx[0].payload_type == LH_PAYLOAD_CONTROL &&
+                rx[0].payload.control.control_op == LH_CONTROL_STOP_BY_HASH &&
+                rx[0].payload.control.data.stop.effect_hash == lh_fnv1a_hash("BFGCharge"),
+                "BFGFire stops active BFGCharge first");
+    n = recv_packets(rx, 8);
     EXPECT_TRUE(n == 3 && (rx[0].flags & LH_FLAG_PREFER_EMS) != 0 && (rx[0].flags & LH_FLAG_BYPASS_LIMITER) != 0, "BFGFire PREFER_EMS + BYPASS");
     EXPECT_TRUE(rx[0].payload.synth.effect_hash == lh_fnv1a_hash("BFGFire"), "BFGFire hash");
 
@@ -410,11 +423,17 @@ static void test_arsenal_handedness_and_batches() {
     drain_rx();
     EXPECT_TRUE(LH_D3Q_ProcessWeaponMelee(LH_D3Q_WEAP_CHAINSAW, false, false, false), "ChainsawFire air cut");
     n = recv_packets(rx, 8);
-    EXPECT_TRUE(n == 2 && (rx[0].flags & LH_FLAG_PREFER_EMS) != 0 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("ChainsawFire"), "ChainsawFire distinct air-cut hash");
+    EXPECT_TRUE(n == 2 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 &&
+                (rx[0].flags & LH_FLAG_REPLACE_BY_HASH) != 0 &&
+                (rx[0].flags & LH_FLAG_SUSTAINED) != 0 &&
+                rx[0].payload.synth.effect_hash == lh_fnv1a_hash("ChainsawFire"), "ChainsawFire empty-air suppresses EMS + sustained");
 
     EXPECT_TRUE(LH_D3Q_ProcessWeaponAction(LH_D3Q_WACT_CHAINSAW_IDLE, false, false), "ChainsawIdle");
     n = recv_packets(rx, 8);
-    EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("ChainsawIdle"), "ChainsawIdle SUPPRESS_EMS");
+    EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 &&
+                (rx[0].flags & LH_FLAG_REPLACE_BY_HASH) != 0 &&
+                (rx[0].flags & LH_FLAG_SUSTAINED) == 0 &&
+                rx[0].payload.synth.effect_hash == lh_fnv1a_hash("ChainsawIdle"), "ChainsawIdle SUPPRESS_EMS + REPLACE_BY_HASH (no SUSTAINED)");
 
     /* 7. RoE Grabber (GrabberHold = SUPPRESS_EMS, GrabberCatch & GrabberLaunch = PREFER_EMS) & Artifact (SUPPRESS_EMS) */
     EXPECT_TRUE(LH_D3Q_ProcessGrabber(LH_D3Q_GRAB_HOLD, false, false, 0.5f), "GrabberHold");
@@ -434,7 +453,9 @@ static void test_arsenal_handedness_and_batches() {
 
     EXPECT_TRUE(LH_D3Q_ProcessArtifact("helltime"), "ArtifactActivate");
     n = recv_packets(rx, 8);
-    EXPECT_TRUE(n == 2 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("ArtifactActivate"), "Artifact SUPPRESS_EMS");
+    EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 &&
+                fabsf(rx[0].entry_pos[2]) < 0.01f &&
+                rx[0].payload.synth.effect_hash == lh_fnv1a_hash("ArtifactActivate"), "Artifact single central Z=0 SUPPRESS_EMS");
 
     /* 8. UI weapon actions: Canonical Flashlight (0xE7060113), Reload, Switch, SoulCubeReady, SoulCubeFire vs SoulCubeReturn */
     EXPECT_TRUE(LH_D3Q_ProcessWeaponAction(LH_D3Q_WACT_FLASHLIGHT_TOGGLE, false, false), "Flashlight");
@@ -584,6 +605,7 @@ static void test_all_lh_test_commands() {
     };
     const size_t count = sizeof(effects) / sizeof(effects[0]);
     for (size_t i = 0; i < count; ++i) {
+        drain_rx();
         EXPECT_TRUE(LH_D3Q_TriggerTestEffect(effects[i], false, true), effects[i]);
         LH_EventPacket rx[8];
         size_t n = recv_packets(rx, 8);
@@ -606,6 +628,142 @@ static void test_all_lh_test_commands() {
     g_tests_passed++;
 }
 
+static void test_wave6_spreads_c2_armor_break_and_chainsaw_anti_tetanus() {
+    LH_D3Q_ResetState();
+    LH_D3Q_SetTestNowMs(0ULL);
+    drain_rx();
+    LH_EventPacket rx[16];
+
+    /* 1. Wave 6 SetActiveGame on ResetState */
+    LH_D3Q_ResetState();
+    size_t n = recv_packets(rx, 16);
+    EXPECT_TRUE(n >= 1 && rx[0].payload_type == LH_PAYLOAD_CONTROL &&
+                rx[0].payload.control.control_op == LH_CONTROL_SET_ACTIVE_GAME &&
+                strncmp(rx[0].payload.control.data.game_id, "standalone-Doom3Quest", 21) == 0,
+                "ResetState emits SetActiveGame(standalone-Doom3Quest)");
+
+    /* 2. Per-weapon torso spread_radius differentiation & torso_decay >= 85 ms */
+    drain_rx();
+    EXPECT_TRUE(LH_D3Q_ProcessWeaponFire(LH_D3Q_WEAP_PISTOL, false, false, 1.0f), "Pistol");
+    n = recv_packets(rx, 8);
+    float sp_pistol = rx[1].spread_radius;
+    EXPECT_TRUE(n >= 2 && rx[1].payload.synth.decay_ms >= 85.0f, "Pistol torso decay >= 85 ms");
+
+    EXPECT_TRUE(LH_D3Q_ProcessWeaponFire(LH_D3Q_WEAP_MACHINEGUN, false, true, 1.0f), "MachineGun");
+    n = recv_packets(rx, 8);
+    float sp_mg = rx[1].spread_radius;
+    EXPECT_TRUE(n >= 2 && rx[1].payload.synth.decay_ms >= 85.0f, "MachineGun torso decay >= 85 ms");
+
+    EXPECT_TRUE(LH_D3Q_ProcessWeaponFire(LH_D3Q_WEAP_CHAINGUN, false, true, 1.0f), "Chaingun");
+    n = recv_packets(rx, 8);
+    float sp_cg = rx[1].spread_radius;
+
+    EXPECT_TRUE(LH_D3Q_ProcessWeaponFire(LH_D3Q_WEAP_SHOTGUN, false, true, 1.0f), "Shotgun");
+    n = recv_packets(rx, 8);
+    float sp_sg = rx[1].spread_radius;
+
+    EXPECT_TRUE(LH_D3Q_ProcessWeaponFire(LH_D3Q_WEAP_DOUBLE_BARREL, false, true, 1.0f), "Shotgun2x");
+    n = recv_packets(rx, 8);
+    float sp_db = rx[1].spread_radius;
+
+    EXPECT_TRUE(sp_pistol < sp_mg && sp_mg < sp_cg && sp_cg < sp_sg && sp_sg < sp_db,
+                "Weapon spreads differentiate: Pistol < MachineGun < Chaingun < Shotgun < Shotgun2x");
+
+    /* 3. Heavy unarmored piercing bullet (>= 40 dmg) -> C.2 Penetration with 0x38..0x3F == 0 */
+    const float chest[3] = { 0.0f, 0.0f, 46.0f };
+    const float src_front[3] = { 100.0f, 0.0f, 46.0f };
+    EXPECT_TRUE(LH_D3Q_ProcessDamage(55, 0, 0, LH_D3Q_DMG_BULLET, false, src_front, nullptr, chest, 0.0f, true),
+                "Heavy piercing bullet emits C.2");
+    n = recv_packets(rx, 8);
+    EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_PENETRATION) != 0, "Heavy bullet sets C.2 PENETRATION");
+    EXPECT_NEAR(rx[0].payload.trajectory.exit_dir[2], -1.0f, 0.02f, "C.2 exit_dir points to back");
+    for (int i = 0; i < 8; ++i) {
+        EXPECT_TRUE(rx[0].payload.trajectory.reserved[i] == 0u, "C.2 bytes 0x38..0x3F == 0");
+    }
+
+    /* 4. Armor shatter has dedicated "ArmorBreak" hash distinct from DamageBullet/DamageArmor */
+    EXPECT_TRUE(LH_D3Q_ProcessDamage(12, 18, 0, LH_D3Q_DMG_BULLET, false, src_front, nullptr, chest, 0.0f, true),
+                "Armor shatter");
+    n = recv_packets(rx, 8);
+    EXPECT_TRUE(n == 2 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("DamageArmor") &&
+                rx[1].payload.synth.effect_hash == lh_fnv1a_hash("ArmorBreak"),
+                "Armor shatter emits distinct ArmorBreak hash alongside DamageArmor");
+
+    /* 5. ChainsawHit Anti-Tetanus: continuous 75 ms vibro, EMS pulsed >= 280 ms (gap >= 225 ms) */
+    LH_D3Q_ResetState();
+    drain_rx();
+    uint64_t ems_times[4] = { 0, 0, 0, 0 };
+    int ems_count = 0;
+    int total_ticks = 0;
+    for (uint64_t t = 5000ULL; t <= 5800ULL; t += 75ULL) {
+        LH_D3Q_SetTestNowMs(t);
+        if (LH_D3Q_ProcessWeaponMelee(LH_D3Q_WEAP_CHAINSAW, false, true, true)) {
+            total_ticks++;
+            n = recv_packets(rx, 8);
+            EXPECT_TRUE(n == 2 && (rx[0].flags & LH_FLAG_SUSTAINED) != 0 && (rx[1].flags & LH_FLAG_SUPPRESS_EMS) != 0,
+                        "ChainsawHit sustained vibro + torso SUPPRESS_EMS");
+            if ((rx[0].flags & LH_FLAG_PREFER_EMS) != 0) {
+                EXPECT_TRUE(rx[0].payload.synth.decay_ms <= 60.0f, "ChainsawHit EMS pulse decay <= 60 ms");
+                if (ems_count < 4) ems_times[ems_count++] = t;
+            }
+        }
+    }
+    EXPECT_TRUE(total_ticks >= 10 && ems_count >= 2, "Multiple chainsaw vibro ticks and >= 2 EMS pulses");
+    EXPECT_TRUE((ems_times[1] - ems_times[0]) >= 280ULL, "ChainsawHit EMS interval >= 280 ms (gap >= 225 ms)");
+
+    /* 6. Sustained StopByHash on loop exit / death */
+    drain_rx();
+    LH_D3Q_SetTestNowMs(7000ULL);
+    EXPECT_TRUE(LH_D3Q_ProcessWeaponCharge(LH_D3Q_WEAP_BFG, false, false, 0.7f), "Start BFGCharge");
+    drain_rx();
+    EXPECT_TRUE((LH_D3Q_GetActiveSustainedMask() & LH_D3Q_SUST_BFG_CHARGE) != 0, "BFGCharge active bit set");
+    LH_D3Q_StopSustained(LH_D3Q_SUST_BFG_CHARGE | LH_D3Q_SUST_CHAINSAW_HIT);
+    n = recv_packets(rx, 8);
+    EXPECT_TRUE(n >= 2 && rx[0].payload_type == LH_PAYLOAD_CONTROL &&
+                rx[0].payload.control.control_op == LH_CONTROL_STOP_BY_HASH,
+                "StopSustained emits LH_CONTROL_STOP_BY_HASH packets");
+    EXPECT_TRUE(LH_D3Q_GetActiveSustainedMask() == 0u, "Active sustained mask cleared after StopSustained");
+
+    /* 7. Hotfix checks: ChainsawIdle omits SUSTAINED, GrabberHold <=75ms, foot hit skips C.2, BFGFire stops BFGCharge */
+    LH_D3Q_ResetState();
+    drain_rx();
+    LH_D3Q_SetTestNowMs(8000ULL);
+    EXPECT_TRUE(LH_D3Q_ProcessWeaponAction(LH_D3Q_WACT_CHAINSAW_IDLE, false, false), "ChainsawIdle emits");
+    n = recv_packets(rx, 8);
+    EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_REPLACE_BY_HASH) != 0 && (rx[0].flags & LH_FLAG_SUSTAINED) == 0,
+                "ChainsawIdle uses REPLACE_BY_HASH without SUSTAINED watchdog");
+
+    EXPECT_TRUE(LH_D3Q_ProcessGrabber(LH_D3Q_GRAB_HOLD, false, false, 0.5f), "GrabberHold t=8000");
+    n = recv_packets(rx, 8);
+    EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_SUSTAINED) != 0, "GrabberHold uses SUSTAINED");
+    LH_D3Q_SetTestNowMs(8075ULL);
+    EXPECT_TRUE(LH_D3Q_ProcessGrabber(LH_D3Q_GRAB_HOLD, false, false, 0.5f), "GrabberHold refreshes at +75 ms (< 80 ms)");
+    drain_rx();
+
+    const float src_foot[3] = { 100.0f, 0.0f, 10.0f };
+    EXPECT_TRUE(LH_D3Q_ProcessDamage(55, 0, 0, LH_D3Q_DMG_BULLET, false, src_foot, nullptr, chest, 0.0f, true),
+                "Heavy foot bullet damage");
+    n = recv_packets(rx, 8);
+    EXPECT_TRUE(n == 1 && rx[0].zone_hint == LH_ZONE_FEET && (rx[0].flags & LH_FLAG_PENETRATION) == 0,
+                "Heavy bullet to feet stays LH_ZONE_FEET without C.2 promotion");
+
+    LH_D3Q_SetTestNowMs(9000ULL);
+    EXPECT_TRUE(LH_D3Q_ProcessWeaponCharge(LH_D3Q_WEAP_BFG, false, false, 0.8f), "Start BFGCharge before fire");
+    drain_rx();
+    EXPECT_TRUE(LH_D3Q_ProcessWeaponFire(LH_D3Q_WEAP_BFG, false, false, 1.0f), "BFGFire");
+    n = recv_packets(rx, 8);
+    EXPECT_TRUE(n == 1 && rx[0].payload_type == LH_PAYLOAD_CONTROL &&
+                rx[0].payload.control.control_op == LH_CONTROL_STOP_BY_HASH &&
+                rx[0].payload.control.data.stop.effect_hash == lh_fnv1a_hash("BFGCharge"),
+                "BFGFire immediately emits StopByHash for BFGCharge");
+    n = recv_packets(rx, 8);
+    EXPECT_TRUE(n == 2 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("BFGFire"),
+                "BFGFire batch follows StopByHash");
+
+    LH_D3Q_SetTestNowMs(0ULL);
+    g_tests_passed++;
+}
+
 int main() {
     printf("=== Doom3Quest LibreHaptics Native C++17 & UDP Loopback Test Suite ===\n");
     setup_loopback_rx();
@@ -617,6 +775,7 @@ int main() {
     test_arsenal_handedness_and_batches();
     test_environment_vitals_and_pda();
     test_all_lh_test_commands();
+    test_wave6_spreads_c2_armor_break_and_chainsaw_anti_tetanus();
 
     LH_D3Q_Shutdown();
     if (g_rx_fd >= 0) close(g_rx_fd);
