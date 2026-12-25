@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
 		package="com.drbeef.doom3quest"
-		android:versionCode="51"
-		android:versionName="1.4.8.3"
+		android:versionCode="52"
+		android:versionName="1.4.8.4"
 		android:installLocation="auto">
 
 
@@ -21,6 +21,9 @@
 	<!-- Android 11+ package visibility for LibreHaptics Player Lite (:loom_service OOM binding) -->
 	<queries>
 		<package android:name="org.librehaptics.player.quest" />
+		<intent>
+			<action android:name="org.librehaptics.player.quest.BIND_LOOM_SERVICE" />
+		</intent>
 	</queries>
 
 	<application android:allowBackup="false"

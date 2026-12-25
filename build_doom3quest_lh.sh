@@ -6,7 +6,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BUILD_TYPE="${1:-Release}" # Release or Debug
-VERSION_NAME="1.4.8.3"
+VERSION_NAME="1.4.8.4"
 
 export JAVA_HOME="${JAVA_HOME:-${HOME}/Android/Jdk17}"
 export ANDROID_HOME="${ANDROID_HOME:-${HOME}/Android/Sdk}"
